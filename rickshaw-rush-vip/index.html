@@ -21,12 +21,22 @@ button.play{background:var(--marigold);font-size:28px;padding:15px}
 #hud{position:absolute;left:10px;top:10px;display:none;padding:8px 14px;border-radius:12px;background:rgba(0,0,0,.5);color:var(--cream);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.5}
 #pauseBtn{position:absolute;right:10px;top:10px;width:48px;padding:9px 0;display:none}
 li{list-style:none;padding:5px;font-size:14px}
+.adslot{width:320px;max-width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;color:#d8c9a3;font-size:13px}
+.adslot iframe{border:0}
+#menu{background:linear-gradient(rgba(23,16,47,.55),rgba(23,16,47,.72)),url(assets/menu-bg.jpg) center/cover}
+#garage{background:linear-gradient(rgba(23,16,47,.78),rgba(23,16,47,.88)),url(assets/garage.jpg) center/cover}
+#history{background:linear-gradient(rgba(23,16,47,.8),rgba(23,16,47,.9)),url(assets/night-city.jpg) center/cover}
+#pause{background:linear-gradient(rgba(23,16,47,.75),rgba(23,16,47,.88)),url(assets/city.jpg) center/cover}
+#splash{position:absolute;inset:0;z-index:9;background:url(assets/splash.jpg) center/cover;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:48px 16px;color:#fff7e6;text-align:center;transition:opacity .5s}
+#splash h1{font-size:44px}
+.skinimg{width:150px;height:150px;object-fit:cover;border-radius:18px;border:3px solid #ffc83d}
 </style>
 <div id="wrap">
 <canvas id="c"></canvas>
 <div id="hud"></div>
 <button id="pauseBtn" aria-label="Pause">II</button>
 
+<div id="splash"><h1>Rickshaw<br>Rush VIP</h1><p>Loading…</p></div>
 <div class="screen on" id="menu">
   <h1>Rickshaw<br>Rush VIP</h1>
   <p id="stats"></p>
@@ -54,13 +64,16 @@ li{list-style:none;padding:5px;font-size:14px}
   <h2>Out!</h2><p id="result"></p>
   <button class="play" data-a="revive" id="reviveBtn">Ad &amp; Continue</button>
   <button data-a="play">Replay</button><button data-a="home">Home</button>
+  <div class="adslot" id="overAd">Advertisement</div>
 </div>
-<div class="screen dim" id="ad"><h2>TEST AD</h2><p>Your real ad goes here</p><h1 id="adTime"></h1><button data-a="cancelAd">Close (no reward)</button></div>
+<div class="screen dim" id="ad"><h2>Advertisement</h2><div class="adslot" id="adSlot">Advertisement</div><p>Reward in <b id="adTime"></b> seconds…</p><button data-a="cancelAd">Close (no reward)</button></div>
 <div class="screen dim" id="garage"><h2>Garage</h2><p id="bank"></p><div id="skins" style="display:flex;flex-direction:column;gap:10px"></div><button data-a="home">Back</button></div>
 <div class="screen dim" id="history"><h2>Ad History</h2><ul id="list"></ul><button data-a="home">Back</button></div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<audio id="music" src="assets/music.mp3" loop preload="auto"></audio><audio id="engine" src="assets/engine.mp3" loop preload="auto"></audio><audio id="coinSnd" src="assets/coin.mp3" preload="auto"></audio><audio id="crashSnd" src="assets/crash.mp3" preload="auto"></audio>
+<script>setTimeout(()=>{const sp=document.getElementById("splash");if(sp){sp.style.opacity="0";setTimeout(()=>sp.remove(),550)}},1600)</script>
+<script src="assets/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 if(!window.THREE){
@@ -262,8 +275,35 @@ function beep(f,t=.1,type='square'){
     o.connect(v);v.connect(ac.destination);o.start();o.stop(ac.currentTime+t);
   }catch(e){}
 }
+/* Adsterra 320x50 banner (Shafeeq's code). Loaded fresh each time a screen
+   opens so a real ad is requested. NOTE: this is a banner, not a rewarded
+   video network. For true rewarded video later, put that network's app/unit
+   ID here and call adRewarded() from its reward callback instead of the
+   5-second countdown. */
+function loadBanner(id){
+  const slot=$(id);if(!slot)return;
+  slot.innerHTML='<span>Advertisement</span>';
+  try{
+    window.atOptions={'key':'f65328ae67308879d5b27edb8d4f4bd9','format':'iframe','height':50,'width':320,'params':{}};
+    const s=document.createElement('script');
+    s.dataset.cfasync='false';
+    s.src='https://bicea.org/22/f65328ae67308879d5b27edb8d4f4bd9';
+    s.onerror=()=>{slot.innerHTML='<span>Advertisement</span>'};
+    slot.appendChild(s);
+  }catch(e){slot.innerHTML='<span>Advertisement</span>'}
+}
+const musicEl=$('music'),engineEl=$('engine');
+function music(on){
+  try{
+    musicEl.volume=.55;engineEl.volume=.25;
+    if(on&&save.sound){musicEl.play().catch(()=>{})}else musicEl.pause();
+    if(on&&save.sound&&state==='run')engineEl.play().catch(()=>{});else engineEl.pause();
+  }catch(e){}
+}
+document.addEventListener('pointerdown',()=>music(true),{once:true});
 function show(id){
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
+  if(id==='over')loadBanner('overAd');
   $('pauseBtn').style.display=id?'none':'block';
   $('hud').style.display=state==='menu'?'none':'block';
 }
@@ -277,11 +317,11 @@ function clearItems(){items.forEach(o=>scene.remove(o.obj));items=[]}
 function reset(){
   lane=0;x=0;jump=0;vy=0;duck=0;speed=MODES[save.mode].s;dist=0;coins=0;banked=0;nextRow=10;shield=0;used=false;shake=0;clearItems();
 }
-function start(){reset();state='run';show(null);beep(520,.15)}
-function home(){state='menu';reset();refresh();show('menu')}
+function start(){reset();state='run';show(null);beep(520,.15);music(true)}
+function home(){state='menu';reset();refresh();show('menu');music(true)}
 const score=()=>Math.floor(dist)+coins*5;
 function crash(){
-  state='over';shake=.5;beep(90,.5,'sawtooth');
+  state='over';shake=.5;try{engineEl.pause();if(save.sound){$('crashSnd').currentTime=0;$('crashSnd').play().catch(()=>{})}}catch(e){}
   if(navigator.vibrate)navigator.vibrate(200);
   save.best=Math.max(save.best,score());
   save.coins+=coins-banked;banked=coins;persist();
@@ -292,6 +332,7 @@ function crash(){
 function garage(){
   $('bank').textContent='Coins: '+save.coins;$('skins').innerHTML='';
   SKINS.forEach((s,i)=>{
+    const img=document.createElement('img');img.className='skinimg';img.src='assets/skin-'+['green','red','blue','gold'][i]+'.jpg';img.alt=s.n+' rickshaw';$('skins').appendChild(img);
     const b=document.createElement('button'),has=save.owned.includes(i);
     b.textContent=s.n+(save.skin===i?' ✓':has?'':` - ${s.p} coins`);
     b.style.borderBottom='6px solid '+s.c;
@@ -309,24 +350,26 @@ function garage(){
 const actions={
   play:start,home,garage,
   speed(){save.mode=1-save.mode;persist();refresh()},
-  sound(){save.sound=!save.sound;persist();refresh();beep(600)},
+  sound(){save.sound=!save.sound;persist();refresh();music(save.sound);beep(600)},
   history(){
     $('list').innerHTML=save.ads.length?save.ads.map(a=>`<li>${a}</li>`).join(''):'<li>No ads watched yet</li>';
     show('history');
   },
-  resume(){state='run';show(null)},
-  revive(){state='ad';adLeft=5;show('ad')},
+  resume(){state='run';show(null);music(true)},
+  revive(){state='ad';adLeft=5;window._adEnd=Date.now()+5000;$('adTime').textContent=5;show('ad');loadBanner('adSlot')},
   cancelAd(){state='over';show('over')}
 };
 document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>actions[b.dataset.a]());
-function pause(){if(state==='run'){state='pause';show('pause')}}
+function pause(){if(state==='run'){state='pause';show('pause');music(true)}}
 $('pauseBtn').onclick=pause;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 
-// Replace this placeholder with your ad network's rewarded ad; call adRewarded() only on reward.
+// Reward after the ad screen countdown. For a true rewarded-video network
+// later, put its app/unit ID in loadBanner's note above and call
+// adRewarded() only from that network's reward callback.
 function adRewarded(){
   used=true;
-  save.ads.unshift(new Date().toLocaleString()+' — Continue (test ad)');
+  save.ads.unshift(new Date().toLocaleString()+' — Continue');
   save.ads=save.ads.slice(0,20);persist();
   items=items.filter(o=>{if(o.z<-35)return true;scene.remove(o.obj);return false});
   shield=3;jump=0;vy=0;duck=0;state='run';show(null);
@@ -369,7 +412,8 @@ function spawnRow(){
 function update(dt){
   clock+=dt;shake=Math.max(0,shake-dt);
   if(state==='ad'){
-    adLeft-=dt;$('adTime').textContent=Math.max(1,Math.ceil(adLeft));
+    adLeft=Math.max(0,(window._adEnd-Date.now())/1000);
+    $('adTime').textContent=Math.max(1,Math.ceil(adLeft));
     if(adLeft<=0)adRewarded();
     return;
   }
@@ -396,7 +440,7 @@ function update(dt){
     if(o.type==='coin')o.obj.rotation.y+=dt*4;
     const reach=o.type==='car'?2.6:.9;
     if(o.gone||Math.abs(o.z)>reach||Math.abs(o.lane-x)>.55)continue;
-    if(o.type==='coin'){o.gone=true;coins++;beep(880,.08,'sine');continue}
+    if(o.type==='coin'){o.gone=true;coins++;try{if(save.sound){const c=$('coinSnd');c.currentTime=0;c.play().catch(()=>{})}}catch(e){}continue}
     const safe=shield>0||(o.type==='barrier'&&jump>.35)||(o.type==='sign'&&duck>0);
     if(!safe){crash();break}
   }
@@ -424,4 +468,5 @@ function loop(t){
   update(dt);draw();requestAnimationFrame(loop);
 }
 reset();refresh();requestAnimationFrame(loop);
+setTimeout(()=>{const sp=$('splash');sp.style.opacity='0';setTimeout(()=>sp.remove(),550)},1300);
 </script>
